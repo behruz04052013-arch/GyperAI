@@ -1,3 +1,5 @@
+import android.graphics.Matrix
+import android.media.ExifInterface
 
 package com.gyperai.camera
 
@@ -114,11 +116,32 @@ class MainActivity : Activity() {
 
             executor.execute {
                 try {
-                    val bitmap = contentResolver.openInputStream(uri)
-                        ?.use { BitmapFactory.decodeStream(it) }
-                        ?: throw Exception("Не удалось открыть фото")
+                    val orientation = contentResolver.openInputStream(uri)?.use {
+    ExifInterface(it).getAttributeInt(
+        ExifInterface.TAG_ORIENTATION,
+        ExifInterface.ORIENTATION_NORMAL
+    )
+} ?: ExifInterface.ORIENTATION_NORMAL
 
-                    val result = enhance(bitmap)
+val bitmap = contentResolver.openInputStream(uri)?.use {
+    BitmapFactory.decodeStream(it)
+} ?: throw Exception("Не удалось открыть фото")
+
+val matrix = Matrix()
+
+when (orientation) {
+    ExifInterface.ORIENTATION_ROTATE_90 -> matrix.setRotate(90f)
+    ExifInterface.ORIENTATION_ROTATE_180 -> matrix.setRotate(180f)
+    ExifInterface.ORIENTATION_ROTATE_270 -> matrix.setRotate(270f)
+}
+
+val correctedBitmap = Bitmap.createBitmap(
+    bitmap, 0, 0,
+    bitmap.width, bitmap.height,
+    matrix, true
+)
+
+                   val result = enhance(correctedBitmap)
                     val saved = saveImage(result)
 
                     runOnUiThread {
