@@ -30,6 +30,7 @@ class MainActivity : Activity() {
 
     companion object {
         private const val PICK_IMAGE = 1001
+        private const val PICK_ZOOM = 1002
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -73,9 +74,13 @@ class MainActivity : Activity() {
                 textSize = 16f
 
                 setOnClickListener {
-                    if (feature.contains("AI Enhance") ||
-                        feature.contains("Gallery")) {
-                        openGallery()
+                    when {
+                        feature.contains("Super Zoom") ->
+                            openGallery(true)
+
+                        feature.contains("AI Enhance") ||
+                        feature.contains("Gallery") ->
+                            openGallery(false)
                     }
                 }
             }
@@ -86,14 +91,14 @@ class MainActivity : Activity() {
         setContentView(layout)
     }
 
-    private fun openGallery() {
+    private fun openGallery(superZoom: Boolean) {
         val intent = Intent(Intent.ACTION_GET_CONTENT).apply {
             type = "image/*"
         }
 
         startActivityForResult(
             Intent.createChooser(intent, "Выбери фотографию"),
-            PICK_IMAGE
+            if (superZoom) PICK_ZOOM else PICK_IMAGE
         )
     }
 
@@ -105,14 +110,19 @@ class MainActivity : Activity() {
     ) {
         super.onActivityResult(requestCode, resultCode, data)
 
-        if (requestCode == PICK_IMAGE &&
+        if ((requestCode == PICK_IMAGE ||
+             requestCode == PICK_ZOOM) &&
             resultCode == RESULT_OK) {
 
             val uri = data?.data ?: return
+            val superZoom = requestCode == PICK_ZOOM
 
             Toast.makeText(
                 this,
-                "GyperAI: начинаю обработку...",
+                if (superZoom)
+                    "GyperAI Super Zoom запускается..."
+                else
+                    "GyperAI AI Enhance запускается...",
                 Toast.LENGTH_SHORT
             ).show()
 
@@ -154,14 +164,20 @@ class MainActivity : Activity() {
                         true
                     )
 
-                    val result = enhance(correctedBitmap)
-                    val saved = saveImage(result)
+                    val inputBitmap = if (superZoom) {
+                        cropForZoom(correctedBitmap)
+                    } else {
+                        correctedBitmap
+                    }
+
+                    val result = enhance(inputBitmap)
+                    val saved = saveImage(result, superZoom)
 
                     runOnUiThread {
                         Toast.makeText(
                             this,
                             if (saved)
-                                "AI Enhance завершён! Фото сохранено."
+                                "GyperAI: результат сохранён!"
                             else
                                 "Не удалось сохранить фото",
                             Toast.LENGTH_LONG
@@ -179,6 +195,25 @@ class MainActivity : Activity() {
                 }
             }
         }
+    }
+
+    private fun cropForZoom(original: Bitmap): Bitmap {
+        val cropWidth = (original.width * 0.5f)
+            .toInt().coerceAtLeast(1)
+
+        val cropHeight = (original.height * 0.5f)
+            .toInt().coerceAtLeast(1)
+
+        val left = (original.width - cropWidth) / 2
+        val top = (original.height - cropHeight) / 2
+
+        return Bitmap.createBitmap(
+            original,
+            left,
+            top,
+            cropWidth,
+            cropHeight
+        )
     }
 
     private fun getSession(): OrtSession {
@@ -216,22 +251,13 @@ class MainActivity : Activity() {
             .toInt().coerceAtLeast(1)
 
         val bitmap = Bitmap.createScaledBitmap(
-            original,
-            width,
-            height,
-            true
+            original, width, height, true
         )
 
         val pixels = IntArray(width * height)
 
         bitmap.getPixels(
-            pixels,
-            0,
-            width,
-            0,
-            0,
-            width,
-            height
+            pixels, 0, width, 0, 0, width, height
         )
 
         val plane = width * height
@@ -258,8 +284,7 @@ class MainActivity : Activity() {
             env,
             buffer,
             longArrayOf(
-                1,
-                3,
+                1, 3,
                 height.toLong(),
                 width.toLong()
             )
@@ -280,7 +305,6 @@ class MainActivity : Activity() {
                 val outPlane = outHeight * outWidth
 
                 val values = FloatArray(3 * outPlane)
-
                 resultTensor.floatBuffer.get(values)
 
                 val outputPixels = IntArray(outPlane)
@@ -317,12 +341,21 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun saveImage(bitmap: Bitmap): Boolean {
+    private fun saveImage(
+        bitmap: Bitmap,
+        superZoom: Boolean
+    ): Boolean {
+
+        val prefix = if (superZoom) {
+            "GyperAI_SuperZoom"
+        } else {
+            "GyperAI_Enhance"
+        }
 
         val values = ContentValues().apply {
             put(
                 MediaStore.Images.Media.DISPLAY_NAME,
-                "GyperAI_${System.currentTimeMillis()}.jpg"
+                "${prefix}_${System.currentTimeMillis()}.jpg"
             )
 
             put(
@@ -356,4 +389,3 @@ class MainActivity : Activity() {
         super.onDestroy()
     }
 }
- 
