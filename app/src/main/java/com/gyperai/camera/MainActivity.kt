@@ -1,5 +1,3 @@
-import android.graphics.Matrix
-import android.media.ExifInterface
 
 package com.gyperai.camera
 
@@ -10,6 +8,8 @@ import android.content.ContentValues
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Color
+import android.graphics.Matrix
+import android.media.ExifInterface
 import android.provider.MediaStore
 import android.view.Gravity
 import android.widget.Button
@@ -79,6 +79,7 @@ class MainActivity : Activity() {
                     }
                 }
             }
+
             layout.addView(button)
         }
 
@@ -89,6 +90,7 @@ class MainActivity : Activity() {
         val intent = Intent(Intent.ACTION_GET_CONTENT).apply {
             type = "image/*"
         }
+
         startActivityForResult(
             Intent.createChooser(intent, "Выбери фотографию"),
             PICK_IMAGE
@@ -116,39 +118,52 @@ class MainActivity : Activity() {
 
             executor.execute {
                 try {
-                    val orientation = contentResolver.openInputStream(uri)?.use {
-    ExifInterface(it).getAttributeInt(
-        ExifInterface.TAG_ORIENTATION,
-        ExifInterface.ORIENTATION_NORMAL
-    )
-} ?: ExifInterface.ORIENTATION_NORMAL
+                    val orientation =
+                        contentResolver.openInputStream(uri)?.use {
+                            ExifInterface(it).getAttributeInt(
+                                ExifInterface.TAG_ORIENTATION,
+                                ExifInterface.ORIENTATION_NORMAL
+                            )
+                        } ?: ExifInterface.ORIENTATION_NORMAL
 
-val bitmap = contentResolver.openInputStream(uri)?.use {
-    BitmapFactory.decodeStream(it)
-} ?: throw Exception("Не удалось открыть фото")
+                    val bitmap =
+                        contentResolver.openInputStream(uri)?.use {
+                            BitmapFactory.decodeStream(it)
+                        } ?: throw Exception("Не удалось открыть фото")
 
-val matrix = Matrix()
+                    val matrix = Matrix()
 
-when (orientation) {
-    ExifInterface.ORIENTATION_ROTATE_90 -> matrix.setRotate(90f)
-    ExifInterface.ORIENTATION_ROTATE_180 -> matrix.setRotate(180f)
-    ExifInterface.ORIENTATION_ROTATE_270 -> matrix.setRotate(270f)
-}
+                    when (orientation) {
+                        ExifInterface.ORIENTATION_ROTATE_90 ->
+                            matrix.setRotate(90f)
 
-val correctedBitmap = Bitmap.createBitmap(
-    bitmap, 0, 0,
-    bitmap.width, bitmap.height,
-    matrix, true
-)
+                        ExifInterface.ORIENTATION_ROTATE_180 ->
+                            matrix.setRotate(180f)
 
-                   val result = enhance(correctedBitmap)
+                        ExifInterface.ORIENTATION_ROTATE_270 ->
+                            matrix.setRotate(270f)
+                    }
+
+                    val correctedBitmap = Bitmap.createBitmap(
+                        bitmap,
+                        0,
+                        0,
+                        bitmap.width,
+                        bitmap.height,
+                        matrix,
+                        true
+                    )
+
+                    val result = enhance(correctedBitmap)
                     val saved = saveImage(result)
 
                     runOnUiThread {
                         Toast.makeText(
                             this,
-                            if (saved) "AI Enhance завершён! Фото сохранено."
-                            else "Не удалось сохранить фото",
+                            if (saved)
+                                "AI Enhance завершён! Фото сохранено."
+                            else
+                                "Не удалось сохранить фото",
                             Toast.LENGTH_LONG
                         ).show()
                     }
@@ -170,9 +185,12 @@ val correctedBitmap = Bitmap.createBitmap(
         if (ortSession == null) {
             val model = assets.open(
                 "realesr-general-x4v3.onnx"
-            ).use { it.readBytes() }
+            ).use {
+                it.readBytes()
+            }
 
             val options = OrtSession.SessionOptions()
+
             try {
                 options.setIntraOpNumThreads(2)
                 ortSession = env.createSession(model, options)
@@ -180,28 +198,40 @@ val correctedBitmap = Bitmap.createBitmap(
                 options.close()
             }
         }
+
         return ortSession!!
     }
 
     private fun enhance(original: Bitmap): Bitmap {
 
-        // Ограничиваем размер для первого теста,
-        // чтобы не перегружать память телефона.
         val scale = minOf(
             1f,
             256f / maxOf(original.width, original.height)
         )
 
-        val width = (original.width * scale).toInt().coerceAtLeast(1)
-        val height = (original.height * scale).toInt().coerceAtLeast(1)
+        val width = (original.width * scale)
+            .toInt().coerceAtLeast(1)
+
+        val height = (original.height * scale)
+            .toInt().coerceAtLeast(1)
 
         val bitmap = Bitmap.createScaledBitmap(
-            original, width, height, true
+            original,
+            width,
+            height,
+            true
         )
 
         val pixels = IntArray(width * height)
+
         bitmap.getPixels(
-            pixels, 0, width, 0, 0, width, height
+            pixels,
+            0,
+            width,
+            0,
+            0,
+            width,
+            height
         )
 
         val plane = width * height
@@ -209,6 +239,7 @@ val correctedBitmap = Bitmap.createBitmap(
 
         for (i in pixels.indices) {
             val pixel = pixels[i]
+
             input[i] = Color.red(pixel) / 255f
             input[plane + i] = Color.green(pixel) / 255f
             input[2 * plane + i] = Color.blue(pixel) / 255f
@@ -226,19 +257,30 @@ val correctedBitmap = Bitmap.createBitmap(
         OnnxTensor.createTensor(
             env,
             buffer,
-            longArrayOf(1, 3, height.toLong(), width.toLong())
+            longArrayOf(
+                1,
+                3,
+                height.toLong(),
+                width.toLong()
+            )
         ).use { tensor ->
 
-            session.run(mapOf("input" to tensor)).use { output ->
+            session.run(
+                mapOf("input" to tensor)
+            ).use { output ->
 
-                val resultTensor = output.get(0) as OnnxTensor
-                val shape = (resultTensor.info as TensorInfo).shape
+                val resultTensor =
+                    output.get(0) as OnnxTensor
+
+                val shape =
+                    (resultTensor.info as TensorInfo).shape
 
                 val outHeight = shape[2].toInt()
                 val outWidth = shape[3].toInt()
                 val outPlane = outHeight * outWidth
 
                 val values = FloatArray(3 * outPlane)
+
                 resultTensor.floatBuffer.get(values)
 
                 val outputPixels = IntArray(outPlane)
@@ -246,8 +288,10 @@ val correctedBitmap = Bitmap.createBitmap(
                 for (i in 0 until outPlane) {
                     val r = (values[i] * 255f)
                         .roundToInt().coerceIn(0, 255)
+
                     val g = (values[outPlane + i] * 255f)
                         .roundToInt().coerceIn(0, 255)
+
                     val b = (values[2 * outPlane + i] * 255f)
                         .roundToInt().coerceIn(0, 255)
 
@@ -260,8 +304,13 @@ val correctedBitmap = Bitmap.createBitmap(
                     Bitmap.Config.ARGB_8888
                 ).apply {
                     setPixels(
-                        outputPixels, 0, outWidth,
-                        0, 0, outWidth, outHeight
+                        outputPixels,
+                        0,
+                        outWidth,
+                        0,
+                        0,
+                        outWidth,
+                        outHeight
                     )
                 }
             }
@@ -269,12 +318,18 @@ val correctedBitmap = Bitmap.createBitmap(
     }
 
     private fun saveImage(bitmap: Bitmap): Boolean {
+
         val values = ContentValues().apply {
             put(
                 MediaStore.Images.Media.DISPLAY_NAME,
                 "GyperAI_${System.currentTimeMillis()}.jpg"
             )
-            put(MediaStore.Images.Media.MIME_TYPE, "image/jpeg")
+
+            put(
+                MediaStore.Images.Media.MIME_TYPE,
+                "image/jpeg"
+            )
+
             put(
                 MediaStore.Images.Media.RELATIVE_PATH,
                 "Pictures/GyperAI"
@@ -287,12 +342,18 @@ val correctedBitmap = Bitmap.createBitmap(
         ) ?: return false
 
         return contentResolver.openOutputStream(uri)?.use {
-            bitmap.compress(Bitmap.CompressFormat.JPEG, 95, it)
+            bitmap.compress(
+                Bitmap.CompressFormat.JPEG,
+                95,
+                it
+            )
         } ?: false
     }
 
     override fun onDestroy() {
         executor.shutdown()
+        ortSession?.close()
         super.onDestroy()
     }
 }
+ 
